@@ -7,7 +7,7 @@ Parse and forward [W3C Trace Context](https://www.w3.org/TR/trace-context/) in R
 ## Getting started
 
 ```shell
-cargo add --git https://github.com/monotelemetry/tracecontext tracecontext
+cargo add tracecontext
 ```
 
 ```rust
