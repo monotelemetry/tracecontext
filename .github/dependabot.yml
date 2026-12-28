@@ -18,7 +18,7 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
-    # Give new crate releases a few days to bake before proposing updates.
+    versioning-strategy: lockfile-only
     cooldown:
       default-days: 4
     commit-message:
@@ -35,7 +35,6 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
-    # Give new action releases a few days to bake before proposing updates.
     cooldown:
       default-days: 4
     commit-message:

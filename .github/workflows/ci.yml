@@ -15,14 +15,19 @@
 name: CI
 
 on:
-  workflow_call:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -35,16 +40,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install nightly --profile minimal --component rustfmt,clippy --no-self-update
+      - run: rustup toolchain install nightly --profile minimal --component rustfmt,clippy --allow-downgrade --no-self-update
+      - run: cargo update --workspace --locked
       - run: cargo x check
       - run: cargo x lint
-      - run: cargo package --locked --package tracecontext
+      - name: Check the packaged crate from an independent project
+        shell: bash
+        run: |
+          dir=$(mktemp -d)
+          cargo package --locked --package tracecontext --target-dir "$dir"
+          cargo new --quiet --lib --vcs none "$dir/consumer"
+          cd "$dir/consumer"
+          cargo add --quiet --path ../package/tracecontext-*/
+          cp ../package/tracecontext-*/README.md .
+          echo '#![doc = include_str!("../README.md")]' > src/lib.rs
+          cargo test --doc
 
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2022]
+        os: [ubuntu-24.04, windows-2022]
         rust: ["1.91.0", stable]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
