@@ -43,39 +43,6 @@ impl TraceParent {
         })
     }
 
-    pub fn parse(header: &str) -> Option<Self> {
-        let header = header.trim_matches([' ', '\t']);
-        if header.len() > 512 || !header.bytes().all(|b| b.is_ascii_graphic() && b != b',') {
-            return None;
-        }
-        let mut parts = header.splitn(5, '-');
-        let version = parts.next()?;
-        let trace_id = parts.next()?;
-        let span_id = parts.next()?;
-        let flags_raw = parts.next()?;
-
-        if version.len() != 2 || !is_lower_hex(version.as_bytes()) || version == "ff" {
-            return None;
-        }
-        if let Some(suffix) = parts.next()
-            && (version == "00" || suffix.is_empty())
-        {
-            return None;
-        }
-        if !is_valid_hex_id(trace_id.as_bytes(), 32) || !is_valid_hex_id(span_id.as_bytes(), 16) {
-            return None;
-        }
-        let fb = flags_raw.as_bytes();
-        if fb.len() != 2 || !is_lower_hex(fb) {
-            return None;
-        }
-        let flags = u8::from_str_radix(flags_raw, 16).ok()?;
-        Some(Self {
-            header: header.into(),
-            flags,
-        })
-    }
-
     pub fn as_str(&self) -> &str {
         &self.header
     }
@@ -116,8 +83,37 @@ impl fmt::Debug for TraceParent {
 impl FromStr for TraceParent {
     type Err = TraceParentError;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::parse(s).ok_or(TraceParentError)
+    fn from_str(header: &str) -> Result<Self, Self::Err> {
+        let header = header.trim_matches([' ', '\t']);
+        if header.len() > 512 || !header.bytes().all(|b| b.is_ascii_graphic() && b != b',') {
+            return Err(TraceParentError);
+        }
+        let mut parts = header.splitn(5, '-');
+        let version = parts.next().ok_or(TraceParentError)?;
+        let trace_id = parts.next().ok_or(TraceParentError)?;
+        let span_id = parts.next().ok_or(TraceParentError)?;
+        let flags_raw = parts.next().ok_or(TraceParentError)?;
+
+        if version.len() != 2 || !is_lower_hex(version.as_bytes()) || version == "ff" {
+            return Err(TraceParentError);
+        }
+        if let Some(suffix) = parts.next()
+            && (version == "00" || suffix.is_empty())
+        {
+            return Err(TraceParentError);
+        }
+        if !is_valid_hex_id(trace_id.as_bytes(), 32) || !is_valid_hex_id(span_id.as_bytes(), 16) {
+            return Err(TraceParentError);
+        }
+        let fb = flags_raw.as_bytes();
+        if fb.len() != 2 || !is_lower_hex(fb) {
+            return Err(TraceParentError);
+        }
+        let flags = u8::from_str_radix(flags_raw, 16).map_err(|_| TraceParentError)?;
+        Ok(Self {
+            header: header.into(),
+            flags,
+        })
     }
 }
 

@@ -78,7 +78,7 @@ fn forwards_future_version_and_opaque_extensions() {
     let long = format!("01-{}-{}", &PARENT[3..], "x".repeat(456));
     assert_eq!(long.len(), 512);
     assert_eq!(long.parse::<TraceParent>().unwrap().as_str(), long);
-    assert!(TraceParent::parse(&format!("{long}x")).is_none());
+    assert!(format!("{long}x").parse::<TraceParent>().is_err());
 }
 
 #[test]

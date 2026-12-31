@@ -22,7 +22,7 @@ const PARENT: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
 fn main() {
     measure("parse-parent", 500_000, || {
-        black_box(TraceParent::parse(black_box(PARENT)).unwrap());
+        black_box(black_box(PARENT).parse::<TraceParent>().unwrap());
     });
     measure("parse-pair", 300_000, || {
         let state = black_box("edge=one,cache=two");

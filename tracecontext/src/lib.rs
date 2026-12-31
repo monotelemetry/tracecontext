@@ -31,7 +31,7 @@ pub struct TraceContext {
 
 impl TraceContext {
     pub fn from_headers(parent: &str, state: Option<&str>) -> Option<Self> {
-        let parent = TraceParent::parse(parent)?;
+        let parent = parent.parse().ok()?;
         let state = state.filter(|s| valid_state(s)).map(Box::from);
         Some(Self { parent, state })
     }
@@ -45,7 +45,7 @@ impl TraceContext {
         if parents.next().is_some() {
             return None;
         }
-        let parent = TraceParent::parse(str::from_utf8(raw).ok()?)?;
+        let parent = str::from_utf8(raw).ok()?.parse().ok()?;
         let state = join_states(states);
         Some(Self { parent, state })
     }
