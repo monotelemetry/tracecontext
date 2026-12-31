@@ -16,13 +16,12 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use tracecontext::TraceContext;
-use tracecontext::TraceParent;
 
 const PARENT: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
 fn main() {
     measure("parse-parent", 500_000, || {
-        black_box(black_box(PARENT).parse::<TraceParent>().unwrap());
+        black_box(TraceContext::from_headers(black_box(PARENT), None).unwrap());
     });
     measure("parse-pair", 300_000, || {
         let state = black_box("edge=one,cache=two");
