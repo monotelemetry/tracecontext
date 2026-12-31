@@ -20,9 +20,12 @@ mod parent;
 pub use self::parent::TraceParent;
 pub use self::parent::TraceParentError;
 
+/// Header name for the incoming parent and trace flags.
 pub const TRACEPARENT: &str = "traceparent";
+/// Header name for vendor-specific trace state.
 pub const TRACESTATE: &str = "tracestate";
 
+/// A valid parent and optional vendor state for forwarding to another service.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TraceContext {
     parent: TraceParent,
@@ -30,12 +33,16 @@ pub struct TraceContext {
 }
 
 impl TraceContext {
+    /// Parses one parent and optional state. An invalid parent returns `None`.
+    /// Invalid state is discarded without losing the parent.
     pub fn from_headers(parent: &str, state: Option<&str>) -> Option<Self> {
         let parent = parent.parse().ok()?;
         let state = state.filter(|s| valid_state(s)).map(Box::from);
         Some(Self { parent, state })
     }
 
+    /// Reads all values of each header in wire order. Exactly one valid parent is required.
+    /// Joins state values with commas and discards the entire state if the result is invalid.
     pub fn extract<'a, 'b>(
         parents: impl IntoIterator<Item = &'a [u8]>,
         states: impl IntoIterator<Item = &'b [u8]>,
@@ -50,18 +57,22 @@ impl TraceContext {
         Some(Self { parent, state })
     }
 
+    /// Borrows the parsed parent for access to the incoming span ID and flags.
     pub fn parent(&self) -> &TraceParent {
         &self.parent
     }
 
+    /// Returns the 32 lowercase hexadecimal digits identifying this trace.
     pub fn trace_id(&self) -> &str {
         self.parent.trace_id()
     }
 
+    /// Returns the parent header to forward, preserving the version and any extensions.
     pub fn traceparent(&self) -> &str {
         self.parent.as_str()
     }
 
+    /// Returns the combined vendor state, or `None` if absent or invalid.
     pub fn tracestate(&self) -> Option<&str> {
         self.state.as_deref()
     }

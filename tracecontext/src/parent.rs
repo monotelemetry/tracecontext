@@ -15,6 +15,7 @@
 use std::fmt;
 use std::str::FromStr;
 
+/// A malformed or unsupported `traceparent` header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TraceParentError;
 
@@ -26,6 +27,7 @@ impl fmt::Display for TraceParentError {
 
 impl std::error::Error for TraceParentError {}
 
+/// A validated W3C `traceparent` value. Parse an incoming header with [`str::parse`].
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct TraceParent {
     header: Box<str>,
@@ -33,6 +35,8 @@ pub struct TraceParent {
 }
 
 impl TraceParent {
+    /// Builds a version 00 parent. Returns `None` unless both IDs are nonzero lowercase
+    /// hexadecimal strings of 32 and 16 digits respectively.
     pub fn new(trace_id: &str, span_id: &str, flags: u8) -> Option<Self> {
         if !is_valid_hex_id(trace_id.as_bytes(), 32) || !is_valid_hex_id(span_id.as_bytes(), 16) {
             return None;
@@ -43,26 +47,32 @@ impl TraceParent {
         })
     }
 
+    /// Returns the header value without surrounding HTTP whitespace.
     pub fn as_str(&self) -> &str {
         &self.header
     }
 
+    /// Returns the 32 lowercase hexadecimal digits identifying the trace.
     pub fn trace_id(&self) -> &str {
         &self.header[3..35]
     }
 
+    /// Returns the 16 lowercase hexadecimal digits identifying the upstream span.
     pub fn span_id(&self) -> &str {
         &self.header[36..52]
     }
 
+    /// Returns the trace flags byte, including unrecognized bits.
     pub const fn flags(&self) -> u8 {
         self.flags
     }
 
+    /// Returns the two hexadecimal digits encoding the trace flags.
     pub fn flags_hex(&self) -> &str {
         &self.header[53..55]
     }
 
+    /// Checks the low bit of the trace flags for the sampled flag.
     pub const fn is_sampled(&self) -> bool {
         (self.flags & 0x01) != 0
     }
