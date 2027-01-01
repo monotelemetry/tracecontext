@@ -15,6 +15,10 @@
 #![doc = include_str!("../DESIGN.md")]
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "propagation")]
+/// Scoped header forwarding for transports that do not create spans.
+pub mod propagation;
+
 /// Header name for the incoming parent and trace flags.
 pub const TRACEPARENT: &str = "traceparent";
 /// Header name for vendor-specific trace state.

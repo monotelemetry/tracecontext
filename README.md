@@ -34,3 +34,5 @@ The minimum supported Rust version is 1.91.0. Run `cargo x check` and `cargo x t
 Copyright 2026 MonoTelemetry Developers
 
 Licensed under the [Apache License, Version 2.0](LICENSE).
+
+Enable the optional `propagation` feature to receive headers into a `scopes::Scope`, read the incoming ID with `propagation::trace_id` and forward the pair with `propagation::inject`. All participants must share one version of `tracecontext` and `scopes`.

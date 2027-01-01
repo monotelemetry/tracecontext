@@ -35,5 +35,11 @@ keywords = ["tracecontext", "context", "http", "tracing", "w3c"]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
+[features]
+propagation = ["dep:scopes"]
+
+[dependencies]
+scopes = { workspace = true, optional = true }
+
 [lints]
 workspace = true

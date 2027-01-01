@@ -20,7 +20,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dev-dependencies]
-tracecontext = { workspace = true }
+scopes = { workspace = true }
+tracecontext = { workspace = true, features = ["propagation"] }
 
 [lints]
 workspace = true
