@@ -17,15 +17,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "scopes"
+version = "0.0.2"
+source = "git+https://github.com/monotelemetry/scopes?rev=bd70703ba00ced1ce326f386e2463c781ba02838#bd70703ba00ced1ce326f386e2463c781ba02838"
+
+[[package]]
 name = "tests-integration"
 version = "0.0.0"
 dependencies = [
+ "scopes",
  "tracecontext",
 ]
 
 [[package]]
 name = "tracecontext"
-version = "0.0.1"
+version = "0.0.2"
+dependencies = [
+ "scopes",
+]
 
 [[package]]
 name = "x"

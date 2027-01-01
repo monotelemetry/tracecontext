@@ -12,30 +12,48 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 use tracecontext::TraceContext;
-use tracecontext::TraceParent;
-use tracecontext::TraceParentError;
 
 const PARENT: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
 #[test]
 fn preserves_incoming_id_and_flags_without_starting_a_span() {
     let context = TraceContext::from_headers(&format!(" \t{PARENT}\t "), None).unwrap();
-    let parent = context.parent();
     assert_eq!(context.trace_id(), "4bf92f3577b34da6a3ce929d0e0e4736");
-    assert_eq!(parent.span_id(), "00f067aa0ba902b7");
-    assert_eq!(parent.flags(), 1);
-    assert_eq!(parent.flags_hex(), "01");
-    assert!(parent.is_sampled());
+    assert_eq!(context.span_id(), "00f067aa0ba902b7");
+    assert_eq!(context.flags(), 1);
+    assert!(context.is_sampled());
     assert_eq!(context.traceparent(), PARENT);
     assert_eq!(context.tracestate(), None);
 
-    let parent = TraceParent::new(context.trace_id(), parent.span_id(), 0xfe).unwrap();
-    assert_eq!(parent.to_string(), format!("{}fe", &PARENT[..53]));
+    assert!(!context.is_random());
+    let parent = TraceContext::new(context.trace_id(), context.span_id(), 0xfe).unwrap();
+    assert_eq!(parent.traceparent(), format!("{}fe", &PARENT[..53]));
     assert_eq!(parent.flags(), 0xfe);
     assert!(!parent.is_sampled());
-    assert_eq!(TraceContext::from(parent.clone()).parent(), &parent);
-    assert!(TraceParent::new(context.trace_id(), "0000000000000000", 0).is_none());
-    assert!(TraceParent::new("bad", parent.span_id(), 0).is_none());
+    assert!(parent.is_random());
+    assert_eq!(
+        TraceContext::from_headers(parent.traceparent(), None),
+        Some(parent.clone())
+    );
+    assert!(TraceContext::new(context.trace_id(), "0000000000000000", 0).is_none());
+    assert!(TraceContext::new("bad", parent.span_id(), 0).is_none());
+}
+
+#[test]
+fn forwards_independent_flags_and_preserves_unknown_bits() {
+    for (flags, sampled, random) in [
+        (0x00, false, false),
+        (0x01, true, false),
+        (0x02, false, true),
+        (0x83, true, true),
+    ] {
+        let header = format!("{}{:02x}", &PARENT[..53], flags);
+        let context = TraceContext::extract([header.as_bytes()], []).unwrap();
+        assert_eq!(context.is_sampled(), sampled);
+        assert_eq!(context.is_random(), random);
+        assert_eq!(context.flags(), flags);
+        assert_eq!(context.traceparent(), header);
+    }
 }
 
 #[test]
@@ -55,11 +73,6 @@ fn rejects_malformed_parents_and_discards_their_state() {
         "00-4bf92f3577b34da6a3ce929d0e0e473-00f067aa0ba902b7-01",
         "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b-01",
     ] {
-        assert_eq!(
-            invalid.parse::<TraceParent>(),
-            Err(TraceParentError),
-            "{invalid:?}"
-        );
         assert!(TraceContext::from_headers(invalid, Some("ok=1")).is_none());
     }
 }
@@ -71,14 +84,19 @@ fn forwards_future_version_and_opaque_extensions() {
     let context = TraceContext::from_headers(&future, Some(state)).unwrap();
     assert_eq!(context.traceparent(), future);
     assert_eq!(context.tracestate(), Some(state));
-    let parsed = context.parent();
-    let current = TraceParent::new(parsed.trace_id(), parsed.span_id(), parsed.flags()).unwrap();
-    assert_eq!(current.as_str(), PARENT);
+    let current =
+        TraceContext::new(context.trace_id(), context.span_id(), context.flags()).unwrap();
+    assert_eq!(current.traceparent(), PARENT);
 
     let long = format!("01-{}-{}", &PARENT[3..], "x".repeat(456));
     assert_eq!(long.len(), 512);
-    assert_eq!(long.parse::<TraceParent>().unwrap().as_str(), long);
-    assert!(TraceParent::parse(&format!("{long}x")).is_none());
+    assert_eq!(
+        TraceContext::from_headers(&long, None)
+            .unwrap()
+            .traceparent(),
+        long
+    );
+    assert!(TraceContext::from_headers(&format!("{long}x"), None).is_none());
 }
 
 #[test]

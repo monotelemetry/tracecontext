@@ -13,14 +13,15 @@ let parent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 let states = ["edge=one".as_bytes(), "cache=two".as_bytes()];
 let context = TraceContext::extract([parent.as_bytes()], states).unwrap();
 
-assert_eq!(context.parent().span_id(), "00f067aa0ba902b7");
-assert!(context.parent().is_sampled());
+assert_eq!(context.span_id(), "00f067aa0ba902b7");
+assert!(context.is_sampled());
+assert!(!context.is_random());
 assert_eq!(context.tracestate(), Some("edge=one,cache=two"));
 ```
 
 - A missing, repeated or invalid `traceparent` discards the pair. The parser accepts up to 512 bytes after trimming surrounding HTTP whitespace. It preserves opaque extensions on later versions.
 - Repeated `tracestate` fields join with commas and retain their order. The parser accepts up to 32 distinct entries and 8192 combined bytes. Duplicate vendor keys, invalid syntax or an oversized field discard only the state.
-- `TraceParent::new` formats a version 00 field from an existing trace ID, span ID and flags. Use `TraceContext::traceparent` to forward the received version and extensions unchanged.
+- `TraceContext::new` formats a version 00 field from an existing trace ID, span ID and flags. Use `TraceContext::traceparent` to forward the received version and extensions unchanged.
 
 ## Choosing a destination
 
