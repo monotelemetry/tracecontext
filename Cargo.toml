@@ -30,7 +30,7 @@ repository = "https://github.com/monotelemetry/tracecontext"
 rust-version = "1.91.0"
 
 [workspace.dependencies]
-scopes = { version = "0.1.0", git = "https://github.com/monotelemetry/scopes", rev = "062348393af94d78ec46a1ac37ed64117c7fb3b6" }
+scopes = { version = "0.1.0" }
 tracecontext = { path = "tracecontext" }
 
 [workspace.lints.rust]

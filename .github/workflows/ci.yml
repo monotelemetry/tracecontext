@@ -48,16 +48,7 @@ jobs:
         shell: bash
         run: |
           dir=$(mktemp -d)
-          mkdir "$dir/.cargo"
-          python3 - <<'PY' > "$dir/.cargo/config.toml"
-          import os, tomllib
-          with open("Cargo.toml", "rb") as f:
-              dep = tomllib.load(f)["workspace"]["dependencies"]["scopes"]
-          if os.environ["GITHUB_REF_TYPE"] != "tag" and "git" in dep:
-              print("[patch.crates-io]")
-              print(f'scopes = {{ git = "{dep["git"]}", rev = "{dep["rev"]}" }}')
-          PY
-          cargo package --config "$dir/.cargo/config.toml" --locked --package tracecontext --target-dir "$dir"
+          cargo package --locked --package tracecontext --target-dir "$dir"
           cargo new --quiet --lib --vcs none "$dir/consumer"
           cd "$dir/consumer"
           cargo add --quiet --path ../package/tracecontext-*/
