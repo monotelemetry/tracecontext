@@ -27,6 +27,15 @@ fn main() {
         let state = black_box("edge=one,cache=two");
         black_box(TraceContext::from_headers(black_box(PARENT), Some(state)).unwrap());
     });
+    let parent = TraceContext::from_headers(PARENT, Some("edge=one,cache=two")).unwrap();
+    let ids: Vec<_> = (1..=100).map(|id| format!("{id:016x}")).collect();
+    measure("derive-100-and-forward", 10_000, || {
+        let mut current = parent.clone();
+        for id in &ids {
+            current = current.with_span_id(black_box(id)).unwrap();
+        }
+        black_box((current.traceparent(), current.tracestate()));
+    });
     measure("forward", 300_000, || {
         let states = black_box(["edge=one".as_bytes(), "cache=two".as_bytes()]);
         let context = TraceContext::extract([black_box(PARENT.as_bytes())], states).unwrap();

@@ -40,6 +40,57 @@ fn preserves_incoming_id_and_flags_without_starting_a_span() {
 }
 
 #[test]
+fn explicit_state_is_checked_and_can_be_replaced_or_cleared() {
+    let trace = TraceContext::new(&PARENT[3..35], &PARENT[36..52], 1)
+        .unwrap()
+        .with_tracestate("edge=one,cache=two")
+        .unwrap();
+    assert_eq!(trace.traceparent(), PARENT);
+    assert_eq!(trace.tracestate(), Some("edge=one,cache=two"));
+    let next = trace.with_span_id("b7ad6b7169203331").unwrap();
+    let updated = next.with_tracestate("cache=three,edge=one").unwrap();
+    assert_eq!(updated.span_id(), "b7ad6b7169203331");
+    assert!(updated.with_tracestate("edge=one,edge=two").is_none());
+    assert!(updated.with_tracestate(Some("")).is_none());
+    assert_eq!(updated.with_tracestate(None).unwrap().tracestate(), None);
+    assert_eq!(updated.tracestate(), Some("cache=three,edge=one"));
+    assert_eq!(next.tracestate(), trace.tracestate());
+}
+
+#[test]
+fn deriving_an_outgoing_parent_preserves_state_and_only_known_flags() {
+    for flags in 0..=u8::MAX {
+        let raw = format!("{}{flags:02x}", &PARENT[..53]);
+        let parent = TraceContext::from_headers(&raw, Some("edge=one,cache=two")).unwrap();
+        assert_eq!(parent.flags(), flags);
+        let built = TraceContext::new(parent.trace_id(), parent.span_id(), flags).unwrap();
+        assert_eq!(built.traceparent(), raw);
+        let child = parent.with_span_id("b7ad6b7169203331").unwrap();
+        assert_eq!(
+            child.traceparent(),
+            format!(
+                "00-{}-b7ad6b7169203331-{:02x}",
+                parent.trace_id(),
+                flags & 3
+            )
+        );
+        assert_eq!(child.is_sampled(), parent.is_sampled());
+        assert_eq!(child.is_random(), parent.is_random());
+        assert_eq!(child.tracestate(), parent.tracestate());
+        assert_eq!(parent.traceparent(), raw);
+    }
+    let parent = TraceContext::from_headers(PARENT, None).unwrap();
+    for invalid in [
+        "0000000000000000",
+        "0123",
+        "B7AD6B7169203331",
+        "0123456789abcdeg",
+    ] {
+        assert!(parent.with_span_id(invalid).is_none());
+    }
+}
+
+#[test]
 fn forwards_independent_flags_and_preserves_unknown_bits() {
     for (flags, sampled, random) in [
         (0x00, false, false),
@@ -62,6 +113,9 @@ fn rejects_malformed_parents_and_discards_their_state() {
         "",
         "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
         "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+        "00_4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736_00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7_01",
         "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
         "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extra",
         "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-1",
@@ -78,35 +132,46 @@ fn rejects_malformed_parents_and_discards_their_state() {
 }
 
 #[test]
-fn forwards_future_version_and_opaque_extensions() {
-    let future = format!("01-{}-extension-suffix", &PARENT[3..]);
-    let state = "a=one, ,1@vendor=two";
-    let context = TraceContext::from_headers(&future, Some(state)).unwrap();
-    assert_eq!(context.traceparent(), future);
-    assert_eq!(context.tracestate(), Some(state));
-    let current =
-        TraceContext::new(context.trace_id(), context.span_id(), context.flags()).unwrap();
-    assert_eq!(current.traceparent(), PARENT);
+fn rejects_unsupported_versions_with_or_without_extensions() {
+    for raw in [
+        format!("01{}", &PARENT[2..]),
+        format!("01{}-extra", &PARENT[2..]),
+    ] {
+        assert!(TraceContext::from_headers(&raw, Some("edge=one")).is_none());
+        assert!(TraceContext::extract([raw.as_bytes()], [b"edge=one".as_slice()]).is_none());
+    }
+}
 
-    let long = format!("01-{}-{}", &PARENT[3..], "x".repeat(456));
-    assert_eq!(long.len(), 512);
-    assert_eq!(
-        TraceContext::from_headers(&long, None)
-            .unwrap()
-            .traceparent(),
-        long
-    );
-    assert!(TraceContext::from_headers(&format!("{long}x"), None).is_none());
+#[test]
+fn repeated_span_changes_preserve_the_trace_and_leave_the_original_header_intact() {
+    let raw = format!("{}83", &PARENT[..53]);
+    let parent = TraceContext::from_headers(&raw, Some("edge=one")).unwrap();
+    let mut current = parent.clone();
+    for id in ["0123456789abcdef", "0000000000000001", "ffffffffffffffff"] {
+        current = current.with_span_id(id).unwrap();
+        assert_eq!(current.span_id(), id);
+        assert_eq!(current.trace_id(), parent.trace_id());
+        assert_eq!(current.tracestate(), Some("edge=one"));
+        assert_eq!(
+            current.traceparent(),
+            format!("00-{}-{id}-03", parent.trace_id())
+        );
+        assert_eq!(
+            TraceContext::from_headers(current.traceparent(), current.tracestate()).as_ref(),
+            Some(&current)
+        );
+    }
+    assert_eq!(parent.traceparent(), raw);
 }
 
 #[test]
 fn combines_ordered_state_only_for_a_single_parent() {
-    let states = ["a=one".as_bytes(), "b=two".as_bytes()];
+    let states = ["a=one".as_bytes(), " ,1@vendor=two".as_bytes()];
     let context = TraceContext::extract([PARENT.as_bytes()], states).unwrap();
-    assert_eq!(context.tracestate(), Some("a=one,b=two"));
+    assert_eq!(context.tracestate(), Some("a=one, ,1@vendor=two"));
     assert_eq!(
         context,
-        TraceContext::from_headers(PARENT, Some("a=one,b=two")).unwrap()
+        TraceContext::from_headers(PARENT, Some("a=one, ,1@vendor=two")).unwrap()
     );
     for parents in [
         vec![],
@@ -149,6 +214,7 @@ fn rejects_invalid_vendor_data_independently_of_the_parent() {
         let context = TraceContext::from_headers(PARENT, Some(invalid)).unwrap();
         assert_eq!(context.traceparent(), PARENT);
         assert_eq!(context.tracestate(), None, "{invalid:?}");
+        assert!(context.with_tracestate(invalid).is_none());
     }
 }
 

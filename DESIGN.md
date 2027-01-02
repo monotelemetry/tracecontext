@@ -19,9 +19,17 @@ assert!(!context.is_random());
 assert_eq!(context.tracestate(), Some("edge=one,cache=two"));
 ```
 
-- A missing, repeated or invalid `traceparent` discards the pair. The parser accepts up to 512 bytes after trimming surrounding HTTP whitespace. It preserves opaque extensions on later versions.
+- The parser accepts only a 55-byte version `00` `traceparent` after trimming surrounding spaces and tabs. A missing, repeated or invalid `traceparent` discards the pair.
 - Repeated `tracestate` fields join with commas and retain their order. The parser accepts up to 32 distinct entries and 8192 combined bytes. Duplicate vendor keys, invalid syntax or an oversized field discard only the state.
-- `TraceContext::new` formats a version 00 field from an existing trace ID, span ID and flags. Use `TraceContext::traceparent` to forward the received version and extensions unchanged.
+- `TraceContext::new` formats a version `00` field from an existing trace ID, span ID and flags. Use `TraceContext::traceparent` to forward the field unchanged.
+
+## Scoped forwarding
+
+Enable the `scopes` feature to bind a parsed trace context to a scope. The [propagation crate](https://github.com/monotelemetry/propagation) handles request boundaries. Its `Protocols::receive` clears the inherited trace for a missing or invalid parent. `Protocols::inject` forwards the pair only when both outgoing headers are absent.
+
+For a synchronous block, keep the guard returned by `scopes::Scope::bind(context)` and drop it before awaiting. For async work, import `scopes::ScopedExt` and use `work().bind(context).await`. Each poll inherits the caller's other bindings.
+
+To store a parsed context in a snapshot, use `let request = scope.with(context);`. Use `TraceContext::from_scope(&request)` to borrow it or `TraceContext::current()` to capture the active context. Both return `None` when the binding is absent. Reading `context.trace_id()` creates no span.
 
 ## Choosing a destination
 
