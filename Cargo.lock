@@ -18,8 +18,8 @@ dependencies = [
 
 [[package]]
 name = "scopes"
-version = "0.0.2"
-source = "git+https://github.com/monotelemetry/scopes?rev=50d7887d1d615abdbed2b13fb8d3aba22343e96d#50d7887d1d615abdbed2b13fb8d3aba22343e96d"
+version = "0.1.0"
+source = "git+https://github.com/monotelemetry/scopes?rev=062348393af94d78ec46a1ac37ed64117c7fb3b6#062348393af94d78ec46a1ac37ed64117c7fb3b6"
 
 [[package]]
 name = "tests-integration"
@@ -31,7 +31,7 @@ dependencies = [
 
 [[package]]
 name = "tracecontext"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "scopes",
 ]
