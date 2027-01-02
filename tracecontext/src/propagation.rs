@@ -14,6 +14,7 @@
 
 use std::borrow::Cow;
 
+use scopes::Binding;
 use scopes::Key;
 use scopes::Scope;
 
@@ -23,13 +24,31 @@ use crate::TraceContext;
 
 static REMOTE: Key<TraceContext> = Key::new();
 
+impl From<TraceContext> for Binding {
+    fn from(trace: TraceContext) -> Self {
+        REMOTE.value(trace)
+    }
+}
+
+impl TraceContext {
+    /// Borrows the trace context in this scope, if present.
+    pub fn from_scope(scope: &Scope) -> Option<&Self> {
+        scope.get(&REMOTE)
+    }
+
+    /// Clones the active trace context, if present.
+    pub fn current() -> Option<Self> {
+        REMOTE.get()
+    }
+}
+
 /// Derives a request scope, clearing inherited remote state for an invalid or missing parent.
 pub fn receive<'a, I>(base: &Scope, values: impl Fn(&'static str) -> I) -> Scope
 where
     I: IntoIterator<Item = &'a [u8]>,
 {
     match TraceContext::extract(values(TRACEPARENT), values(TRACESTATE)) {
-        Some(parent) => base.with(REMOTE.value(parent)),
+        Some(parent) => base.with(parent),
         None => base.without(&REMOTE),
     }
 }
@@ -43,7 +62,7 @@ where
     I: IntoIterator<Item = &'a [u8]>,
 {
     let mut headers = Vec::new();
-    if let Some(trace) = scope.get(&REMOTE)
+    if let Some(trace) = TraceContext::from_scope(scope)
         && values(TRACEPARENT).into_iter().next().is_none()
         && values(TRACESTATE).into_iter().next().is_none()
     {
@@ -53,9 +72,4 @@ where
         }
     }
     headers
-}
-
-/// Returns the incoming trace ID without creating a local span.
-pub fn trace_id(scope: &Scope) -> Option<&str> {
-    scope.get(&REMOTE).map(TraceContext::trace_id)
 }

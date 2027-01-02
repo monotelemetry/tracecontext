@@ -23,6 +23,12 @@ assert_eq!(context.tracestate(), Some("edge=one,cache=two"));
 - Repeated `tracestate` fields join with commas and retain their order. The parser accepts up to 32 distinct entries and 8192 combined bytes. Duplicate vendor keys, invalid syntax or an oversized field discard only the state.
 - `TraceContext::new` formats a version 00 field from an existing trace ID, span ID and flags. Use `TraceContext::traceparent` to forward the received version and extensions unchanged.
 
+## Scoped forwarding
+
+Enable the `propagation` feature to use `scopes`. `propagation::receive` stores the incoming pair in a derived scope and clears any inherited pair when the parent is missing or invalid. `propagation::inject` forwards the pair only when both outgoing headers are absent.
+
+Bind a parsed context with `scope.with(trace)`. Use `TraceContext::from_scope(&scope)` to borrow it or `TraceContext::current()` to capture the active context. Both return `None` when the binding is absent. Reading `trace.trace_id()` creates no span.
+
 ## Choosing a destination
 
 The caller decides which requests may supply context and which destinations may receive it. Vendor state can contain sensitive data. Trace identifiers are supplied by the caller and cannot establish identity or authorization.

@@ -13,9 +13,9 @@
 // limitations under the License.
 
 use scopes::Scope;
+use tracecontext::TraceContext;
 use tracecontext::propagation::inject;
 use tracecontext::propagation::receive;
-use tracecontext::propagation::trace_id;
 
 #[test]
 fn receive_and_forward_as_a_pair() {
@@ -27,7 +27,10 @@ fn receive_and_forward_as_a_pair() {
             b"edge=one"
         }]
     });
-    assert_eq!(trace_id(&scope), Some(&parent[3..35]));
+    let trace = TraceContext::from_scope(&scope).unwrap();
+    assert_eq!(trace.trace_id(), &parent[3..35]);
+    assert_eq!(trace.flags(), 3);
+    assert_eq!(trace.tracestate(), Some("edge=one"));
     let headers = inject(&scope, |_| None);
     assert_eq!(headers[0].1, parent);
     assert_eq!(headers[1].1, "edge=one");
@@ -39,6 +42,22 @@ fn receive_and_forward_as_a_pair() {
         );
     }
     let next = receive(&scope, |_| None);
-    assert_eq!(trace_id(&next), None);
+    assert_eq!(TraceContext::from_scope(&next), None);
     assert!(inject(&next, |_| None).is_empty());
+}
+
+#[test]
+fn invalid_parent_clears_the_nested_binding_and_drop_restores_it() {
+    let parent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    let trace = TraceContext::from_headers(parent, Some("edge=one")).unwrap();
+    let outer = Scope::new().with(trace);
+    let _outer = outer.enter();
+    let saved = TraceContext::current().unwrap();
+    {
+        let nested = receive(&outer, |_| [b"invalid".as_slice()]);
+        let _nested = nested.enter();
+        assert_eq!(TraceContext::current(), None);
+        assert_eq!(TraceContext::from_scope(&outer), Some(&saved));
+    }
+    assert_eq!(TraceContext::current(), Some(saved));
 }
