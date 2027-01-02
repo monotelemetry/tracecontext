@@ -17,7 +17,6 @@ use std::borrow::Cow;
 use scopes::Binding;
 use scopes::Key;
 use scopes::Scope;
-use scopes::ScopeGuard;
 
 use crate::TRACEPARENT;
 use crate::TRACESTATE;
@@ -32,19 +31,38 @@ impl From<TraceContext> for Binding {
 }
 
 impl TraceContext {
+    /// Hides inherited trace context while preserving other scope bindings.
+    pub const UNSET: Binding = CURRENT.unset();
+
     /// Borrows the trace context in this scope, if present.
     pub fn from_scope(scope: &Scope) -> Option<&Self> {
         scope.get(&CURRENT)
     }
 
     /// Clones the active trace context, if present.
+    ///
+    /// Use `scopes::Scope::bind` for a synchronous block. Drop the guard before awaiting.
+    /// For async work, import `scopes::ScopedExt` and call `bind` on the future.
+    /// Each poll uses the supplied trace context and restores the caller's context on return.
+    ///
+    /// ```
+    /// use scopes::ScopedExt;
+    /// use tracecontext::TraceContext;
+    ///
+    /// # let example = async {
+    /// let parent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    /// let trace = TraceContext::from_headers(parent, None).unwrap();
+    /// let work = async { TraceContext::current() };
+    /// let seen = work.bind(trace).await;
+    ///
+    /// assert_eq!(seen.unwrap().traceparent(), parent);
+    /// assert!(TraceContext::current().is_none());
+    /// # };
+    /// # let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    /// # assert!(std::future::Future::poll(std::pin::pin!(example), &mut cx).is_ready());
+    /// ```
     pub fn current() -> Option<Self> {
         CURRENT.get()
-    }
-
-    /// Shadows this key until the guard drops. Drop the guard before awaiting.
-    pub fn bind(self) -> ScopeGuard {
-        Binding::from(self).bind()
     }
 }
 
@@ -55,7 +73,7 @@ where
 {
     match TraceContext::extract(values(TRACEPARENT), values(TRACESTATE)) {
         Some(parent) => base.with(parent),
-        None => base.without(&CURRENT),
+        None => base.with(TraceContext::UNSET),
     }
 }
 

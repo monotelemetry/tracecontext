@@ -23,9 +23,18 @@ assert_eq!(context.tracestate(), Some("edge=one"));
 
 For repeated HTTP fields, pass the raw field values in order to `TraceContext::extract`. The [forwarding example](examples/src/propagation.rs) combines two `tracestate` fields. Run it with `cargo run --example propagation`.
 
-Enable `propagation` to bind a parsed context with `scope.with(trace)`. Use `TraceContext::from_scope(&scope)` to borrow it or `TraceContext::current()` to capture the active context. Transport adapters can use `propagation::receive` and `propagation::inject`. All participants must share one version of `tracecontext` and `scopes`.
-
 See the [design](DESIGN.md) for validation rules and forwarding limits.
+
+## Scoped bindings
+
+Enable `propagation` and use the same versions of `tracecontext` and `scopes` across the application. Use `TraceContext::current()` to read the active context.
+
+- In synchronous code, use `let _guard = scopes::Scope::bind(context);` and drop the guard before awaiting.
+- In async code, import `scopes::ScopedExt` and use `work().bind(context).await`. Each poll uses the supplied trace context and inherits the caller's other bindings.
+- To keep the binding in a new scope, use `let request = scope.with(context);` and borrow the trace context with `TraceContext::from_scope(&request)`.
+- To hide inherited trace context for one task, use `work().bind(TraceContext::UNSET).await`. Other bindings stay active.
+
+Transport adapters can use `propagation::receive` and `propagation::inject` to read and write headers.
 
 ## Development
 

@@ -27,7 +27,9 @@ assert_eq!(context.tracestate(), Some("edge=one,cache=two"));
 
 Enable the `propagation` feature to use `scopes`. `propagation::receive` stores the incoming pair in a derived scope and clears any inherited pair when the parent is missing or invalid. `propagation::inject` forwards the pair only when both outgoing headers are absent.
 
-Bind a parsed context with `scope.with(trace)`. Use `TraceContext::from_scope(&scope)` to borrow it or `TraceContext::current()` to capture the active context. Both return `None` when the binding is absent. Reading `trace.trace_id()` creates no span.
+For a synchronous block, keep the guard returned by `scopes::Scope::bind(context)` and drop it before awaiting. For async work, import `scopes::ScopedExt` and use `work().bind(context).await`. Each poll inherits the caller's other bindings.
+
+To store a parsed context in a snapshot, use `let request = scope.with(context);`. Use `TraceContext::from_scope(&request)` to borrow it or `TraceContext::current()` to capture the active context. Both return `None` when the binding is absent. Reading `context.trace_id()` creates no span.
 
 ## Choosing a destination
 

@@ -71,6 +71,7 @@ impl TraceContext {
         })
     }
 
+    /// Replaces the vendor state, or clears it with `None`. Invalid input returns `None`.
     pub fn with_tracestate<'a>(&self, state: impl Into<Option<&'a str>>) -> Option<Self> {
         let tracestate = match state.into() {
             Some(raw) => Some(parse_state(raw)?),
@@ -82,6 +83,8 @@ impl TraceContext {
         })
     }
 
+    /// Replaces the span ID, keeping the trace ID, vendor state and sampled and random flags.
+    /// Returns `None` unless the ID is 16 lowercase hexadecimal digits and nonzero.
     #[inline]
     pub fn with_span_id(&self, span_id: &str) -> Option<Self> {
         let span_id = span_id.as_bytes();
