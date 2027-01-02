@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use scopes::Key;
 use scopes::Scope;
 use tracecontext::TraceContext;
 use tracecontext::propagation::inject;
@@ -60,4 +61,30 @@ fn invalid_parent_clears_the_nested_binding_and_drop_restores_it() {
         assert_eq!(TraceContext::from_scope(&outer), Some(&saved));
     }
     assert_eq!(TraceContext::current(), Some(saved));
+}
+
+#[test]
+fn a_bound_span_forwards_its_own_id_until_the_guard_drops() {
+    static REQUEST: Key<u32> = Key::new();
+    let _request = REQUEST.value(42).bind();
+    let incoming = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-03";
+    let _parent = TraceContext::from_headers(incoming, Some("edge=one"))
+        .unwrap()
+        .bind();
+    {
+        let _child = TraceContext::current()
+            .unwrap()
+            .with_span_id("b7ad6b7169203331")
+            .unwrap()
+            .bind();
+        let scope = Scope::current();
+        assert_eq!(scope.get(&REQUEST), Some(&42));
+        let headers = inject(&scope, |_| None);
+        assert_eq!(
+            headers[0].1,
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-b7ad6b7169203331-03"
+        );
+        assert_eq!(headers[1].1, "edge=one");
+    }
+    assert_eq!(TraceContext::current().unwrap().traceparent(), incoming);
 }

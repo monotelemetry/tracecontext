@@ -19,9 +19,9 @@ assert!(!context.is_random());
 assert_eq!(context.tracestate(), Some("edge=one,cache=two"));
 ```
 
-- A missing, repeated or invalid `traceparent` discards the pair. The parser accepts up to 512 bytes after trimming surrounding HTTP whitespace. It preserves opaque extensions on later versions.
+- The parser accepts only a 55-byte version `00` `traceparent` after trimming surrounding spaces and tabs. A missing, repeated or invalid `traceparent` discards the pair.
 - Repeated `tracestate` fields join with commas and retain their order. The parser accepts up to 32 distinct entries and 8192 combined bytes. Duplicate vendor keys, invalid syntax or an oversized field discard only the state.
-- `TraceContext::new` formats a version 00 field from an existing trace ID, span ID and flags. Use `TraceContext::traceparent` to forward the received version and extensions unchanged.
+- `TraceContext::new` formats a version `00` field from an existing trace ID, span ID and flags. Use `TraceContext::traceparent` to forward the field unchanged.
 
 ## Scoped forwarding
 

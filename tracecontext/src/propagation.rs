@@ -17,28 +17,34 @@ use std::borrow::Cow;
 use scopes::Binding;
 use scopes::Key;
 use scopes::Scope;
+use scopes::ScopeGuard;
 
 use crate::TRACEPARENT;
 use crate::TRACESTATE;
 use crate::TraceContext;
 
-static REMOTE: Key<TraceContext> = Key::new();
+static CURRENT: Key<TraceContext> = Key::new();
 
 impl From<TraceContext> for Binding {
     fn from(trace: TraceContext) -> Self {
-        REMOTE.value(trace)
+        CURRENT.value(trace)
     }
 }
 
 impl TraceContext {
     /// Borrows the trace context in this scope, if present.
     pub fn from_scope(scope: &Scope) -> Option<&Self> {
-        scope.get(&REMOTE)
+        scope.get(&CURRENT)
     }
 
     /// Clones the active trace context, if present.
     pub fn current() -> Option<Self> {
-        REMOTE.get()
+        CURRENT.get()
+    }
+
+    /// Shadows this key until the guard drops. Drop the guard before awaiting.
+    pub fn bind(self) -> ScopeGuard {
+        Binding::from(self).bind()
     }
 }
 
@@ -49,7 +55,7 @@ where
 {
     match TraceContext::extract(values(TRACEPARENT), values(TRACESTATE)) {
         Some(parent) => base.with(parent),
-        None => base.without(&REMOTE),
+        None => base.without(&CURRENT),
     }
 }
 

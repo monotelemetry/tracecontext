@@ -16,6 +16,11 @@
 #![doc = include_str!("../DESIGN.md")]
 #![forbid(unsafe_code)]
 
+use std::borrow::Cow;
+use std::fmt;
+use std::ops::Range;
+use std::sync::Arc;
+
 #[cfg(feature = "propagation")]
 /// Scoped header forwarding for transports that do not create spans.
 pub mod propagation;
@@ -25,37 +30,77 @@ pub const TRACEPARENT: &str = "traceparent";
 /// Header name for vendor-specific trace state.
 pub const TRACESTATE: &str = "tracestate";
 
+const SAMPLED: u8 = 0x01;
+const RANDOM: u8 = 0x02;
+const TRACE_ID: Range<usize> = 3..35;
+const SPAN_ID: Range<usize> = 36..52;
+
 /// A valid parent and optional vendor state for forwarding to another service.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct TraceContext {
-    parent: Box<str>,
-    flags: u8,
-    state: Option<Box<str>>,
+    traceparent: [u8; 55],
+    tracestate: Option<Arc<str>>,
+}
+
+impl fmt::Debug for TraceContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TraceContext")
+            .field("parent", &self.traceparent())
+            .field("flags", &self.flags())
+            .field("state", &self.tracestate)
+            .finish()
+    }
 }
 
 impl TraceContext {
     /// Builds a version 00 parent. Returns `None` unless both IDs are nonzero lowercase
     /// hexadecimal strings of 32 and 16 digits respectively.
     pub fn new(trace_id: &str, span_id: &str, flags: u8) -> Option<Self> {
-        if !is_valid_hex_id(trace_id.as_bytes(), 32) || !is_valid_hex_id(span_id.as_bytes(), 16) {
+        let trace_id = trace_id.as_bytes();
+        let span_id = span_id.as_bytes();
+        if trace_id.len() != TRACE_ID.len()
+            || span_id.len() != SPAN_ID.len()
+            || !is_valid_id(trace_id)
+            || !is_valid_id(span_id)
+        {
             return None;
         }
         Some(Self {
-            parent: format!("00-{trace_id}-{span_id}-{flags:02x}").into_boxed_str(),
-            flags,
-            state: None,
+            traceparent: encode_parent(trace_id, span_id, flags),
+            tracestate: None,
+        })
+    }
+
+    pub fn with_tracestate<'a>(&self, state: impl Into<Option<&'a str>>) -> Option<Self> {
+        let tracestate = match state.into() {
+            Some(raw) => Some(parse_state(raw)?),
+            None => None,
+        };
+        Some(Self {
+            traceparent: self.traceparent,
+            tracestate,
+        })
+    }
+
+    #[inline]
+    pub fn with_span_id(&self, span_id: &str) -> Option<Self> {
+        let span_id = span_id.as_bytes();
+        if span_id.len() != SPAN_ID.len() || !is_valid_id(span_id) {
+            return None;
+        }
+        let flags = self.flags() & (SAMPLED | RANDOM);
+        Some(Self {
+            traceparent: encode_parent(&self.traceparent[TRACE_ID], span_id, flags),
+            tracestate: self.tracestate.clone(),
         })
     }
 
     /// Parses one parent and optional state. An invalid parent returns `None`.
     /// Invalid state is discarded without losing the parent.
     pub fn from_headers(parent: &str, state: Option<&str>) -> Option<Self> {
-        let (parent, flags) = parse_parent(parent)?;
-        let state = state.filter(|s| valid_state(s)).map(Box::from);
         Some(Self {
-            parent,
-            flags,
-            state,
+            traceparent: parse_parent(parent)?,
+            tracestate: state.and_then(parse_state),
         })
     }
 
@@ -70,126 +115,136 @@ impl TraceContext {
         if parents.next().is_some() {
             return None;
         }
-        let (parent, flags) = parse_parent(str::from_utf8(raw).ok()?)?;
-        let state = join_states(states);
         Some(Self {
-            parent,
-            flags,
-            state,
+            traceparent: parse_parent(str::from_utf8(raw).ok()?)?,
+            tracestate: join_states(states),
         })
     }
 
     /// Returns the 32 lowercase hexadecimal digits identifying the trace.
     pub fn trace_id(&self) -> &str {
-        &self.parent[3..35]
+        &self.traceparent()[TRACE_ID]
     }
 
     /// Returns the 16 lowercase hexadecimal digits identifying the upstream span.
     pub fn span_id(&self) -> &str {
-        &self.parent[36..52]
+        &self.traceparent()[SPAN_ID]
     }
 
     /// Returns the trace flags byte, including unrecognized bits.
     pub const fn flags(&self) -> u8 {
-        self.flags
+        const fn nibble(digit: u8) -> u8 {
+            if digit <= b'9' {
+                digit - b'0'
+            } else {
+                digit - b'a' + 10
+            }
+        }
+        (nibble(self.traceparent[53]) << 4) | nibble(self.traceparent[54])
     }
 
     /// Checks the low bit of the trace flags for the sampled flag.
     pub const fn is_sampled(&self) -> bool {
-        (self.flags & 0x01) != 0
+        self.flags() & SAMPLED != 0
     }
 
     /// Reports whether the sender marked the low 56 bits of the trace ID as random.
     pub const fn is_random(&self) -> bool {
-        self.flags & 0x02 != 0
+        self.flags() & RANDOM != 0
     }
 
-    /// Returns the parent header to forward, preserving the version and any extensions.
+    /// Returns the parent header to forward.
     pub fn traceparent(&self) -> &str {
-        &self.parent
+        str::from_utf8(&self.traceparent).expect("validated ASCII traceparent")
     }
 
     /// Returns the combined vendor state, or `None` if absent or invalid.
     pub fn tracestate(&self) -> Option<&str> {
-        self.state.as_deref()
+        self.tracestate.as_deref()
     }
 }
 
-fn parse_parent(header: &str) -> Option<(Box<str>, u8)> {
-    let header = header.trim_matches([' ', '\t']);
-    if header.len() > 512 || !header.bytes().all(|b| b.is_ascii_graphic() && b != b',') {
-        return None;
-    }
-    let mut parts = header.splitn(5, '-');
-    let version = parts.next()?;
-    let trace_id = parts.next()?;
-    let span_id = parts.next()?;
-    let flags_raw = parts.next()?;
+#[inline]
+fn encode_parent(trace_id: &[u8], span_id: &[u8], flags: u8) -> [u8; 55] {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut header = [b'-'; 55];
+    header[..2].copy_from_slice(b"00");
+    header[TRACE_ID].copy_from_slice(trace_id);
+    header[SPAN_ID].copy_from_slice(span_id);
+    header[53] = HEX[usize::from(flags >> 4)];
+    header[54] = HEX[usize::from(flags & 0x0f)];
+    header
+}
 
-    if version.len() != 2 || !is_lower_hex(version.as_bytes()) || version == "ff" {
-        return None;
-    }
-    if let Some(suffix) = parts.next()
-        && (version == "00" || suffix.is_empty())
+fn parse_parent(header: &str) -> Option<[u8; 55]> {
+    let parent: &[u8; 55] = header
+        .trim_matches([' ', '\t'])
+        .as_bytes()
+        .try_into()
+        .ok()?;
+    if !parent.starts_with(b"00-")
+        || parent[TRACE_ID.end] != b'-'
+        || parent[SPAN_ID.end] != b'-'
+        || !is_valid_id(&parent[TRACE_ID])
+        || !is_valid_id(&parent[SPAN_ID])
+        || !is_lower_hex(&parent[53..])
     {
         return None;
     }
-    if !is_valid_hex_id(trace_id.as_bytes(), 32) || !is_valid_hex_id(span_id.as_bytes(), 16) {
-        return None;
-    }
-    let fb = flags_raw.as_bytes();
-    if fb.len() != 2 || !is_lower_hex(fb) {
-        return None;
-    }
-    let flags = u8::from_str_radix(flags_raw, 16).ok()?;
-    Some((header.into(), flags))
+    Some(*parent)
 }
 
+#[inline]
 fn is_lower_hex(bytes: &[u8]) -> bool {
     bytes.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn is_valid_hex_id(bytes: &[u8], expected_len: usize) -> bool {
-    bytes.len() == expected_len && is_lower_hex(bytes) && bytes.iter().any(|&b| b != b'0')
+#[inline]
+fn is_valid_id(bytes: &[u8]) -> bool {
+    is_lower_hex(bytes) && bytes.iter().any(|&b| b != b'0')
 }
 
-fn join_states<'a>(values: impl IntoIterator<Item = &'a [u8]>) -> Option<Box<str>> {
-    let mut joined = String::new();
-    for (i, value) in values.into_iter().enumerate() {
-        if joined.len() + value.len() + usize::from(i != 0) > MAX_STATE_BYTES {
+fn join_states<'a>(values: impl IntoIterator<Item = &'a [u8]>) -> Option<Arc<str>> {
+    let mut values = values.into_iter();
+    let first = values.next()?;
+    if first.len() > MAX_STATE_BYTES {
+        return None;
+    }
+    let mut joined = Cow::Borrowed(str::from_utf8(first).ok()?);
+    for value in values {
+        if joined.len() + 1 + value.len() > MAX_STATE_BYTES {
             return None;
         }
-        if i != 0 {
-            joined.push(',');
-        }
-        joined.push_str(str::from_utf8(value).ok()?);
+        let value = str::from_utf8(value).ok()?;
+        let buffer = joined.to_mut();
+        buffer.push(',');
+        buffer.push_str(value);
     }
-    valid_state(&joined).then(|| joined.into_boxed_str())
+    parse_state(&joined)
 }
 
 const MAX_STATE_BYTES: usize = 8192;
 
-fn valid_state(raw: &str) -> bool {
+fn parse_state(raw: &str) -> Option<Arc<str>> {
     if raw.is_empty() || raw.len() > MAX_STATE_BYTES {
-        return false;
+        return None;
     }
-    let mut keys = Vec::new();
+    let mut keys = [""; 32];
+    let mut count = 0;
     for member in raw.split(',') {
         let member = member.trim_matches([' ', '\t']);
         if member.is_empty() {
             continue;
         }
-        let Some((key, value)) = member.split_once('=') else {
-            return false;
-        };
-        if keys.len() == 32
-            || keys.contains(&key)
+        let (key, value) = member.split_once('=')?;
+        if count == keys.len()
+            || keys[..count].contains(&key)
             || key.len() > 256
             || value.is_empty()
             || value.len() > 256
             || !value.bytes().all(|b| (32..=126).contains(&b) && b != b'=')
         {
-            return false;
+            return None;
         }
         let valid = |s: &str| {
             s.bytes()
@@ -203,12 +258,13 @@ fn valid_state(raw: &str) -> bool {
                 || !valid(tenant)
                 || !valid(system)
             {
-                return false;
+                return None;
             }
         } else if !key.starts_with(|c: char| c.is_ascii_lowercase()) || !valid(key) {
-            return false;
+            return None;
         }
-        keys.push(key);
+        keys[count] = key;
+        count += 1;
     }
-    !keys.is_empty()
+    (count != 0).then(|| Arc::from(raw))
 }
