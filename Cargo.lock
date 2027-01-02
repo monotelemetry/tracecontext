@@ -18,8 +18,9 @@ dependencies = [
 
 [[package]]
 name = "scopes"
-version = "0.0.2"
-source = "git+https://github.com/monotelemetry/scopes?rev=50d7887d1d615abdbed2b13fb8d3aba22343e96d#50d7887d1d615abdbed2b13fb8d3aba22343e96d"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9bc1fed8ed583f977b4e19eac39f157a3319882945434c117982fd80dc0aa705"
 
 [[package]]
 name = "tests-integration"
@@ -31,7 +32,7 @@ dependencies = [
 
 [[package]]
 name = "tracecontext"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "scopes",
 ]
