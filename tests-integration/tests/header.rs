@@ -51,6 +51,7 @@ fn explicit_state_is_checked_and_can_be_replaced_or_cleared() {
     let updated = next.with_tracestate("cache=three,edge=one").unwrap();
     assert_eq!(updated.span_id(), "b7ad6b7169203331");
     assert!(updated.with_tracestate("edge=one,edge=two").is_none());
+    assert!(updated.with_tracestate(Some("")).is_none());
     assert_eq!(updated.with_tracestate(None).unwrap().tracestate(), None);
     assert_eq!(updated.tracestate(), Some("cache=three,edge=one"));
     assert_eq!(next.tracestate(), trace.tracestate());
@@ -62,6 +63,8 @@ fn deriving_an_outgoing_parent_preserves_state_and_only_known_flags() {
         let raw = format!("{}{flags:02x}", &PARENT[..53]);
         let parent = TraceContext::from_headers(&raw, Some("edge=one,cache=two")).unwrap();
         assert_eq!(parent.flags(), flags);
+        let built = TraceContext::new(parent.trace_id(), parent.span_id(), flags).unwrap();
+        assert_eq!(built.traceparent(), raw);
         let child = parent.with_span_id("b7ad6b7169203331").unwrap();
         assert_eq!(
             child.traceparent(),

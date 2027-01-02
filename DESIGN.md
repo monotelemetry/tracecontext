@@ -25,7 +25,7 @@ assert_eq!(context.tracestate(), Some("edge=one,cache=two"));
 
 ## Scoped forwarding
 
-Enable the `propagation` feature to use `scopes`. `propagation::receive` stores the incoming pair in a derived scope and clears any inherited pair when the parent is missing or invalid. `propagation::inject` forwards the pair only when both outgoing headers are absent.
+Enable the `scopes` feature to bind a parsed trace context to a scope. The [propagation crate](https://github.com/monotelemetry/propagation) handles request boundaries. Its `Protocols::receive` clears the inherited trace for a missing or invalid parent. `Protocols::inject` forwards the pair only when both outgoing headers are absent.
 
 For a synchronous block, keep the guard returned by `scopes::Scope::bind(context)` and drop it before awaiting. For async work, import `scopes::ScopedExt` and use `work().bind(context).await`. Each poll inherits the caller's other bindings.
 

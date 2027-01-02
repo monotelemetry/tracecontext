@@ -21,9 +21,8 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-#[cfg(feature = "propagation")]
-/// Scoped header forwarding for transports that do not create spans.
-pub mod propagation;
+#[cfg(feature = "scopes")]
+mod scopes;
 
 /// Header name for the incoming parent and trace flags.
 pub const TRACEPARENT: &str = "traceparent";
@@ -53,8 +52,9 @@ impl fmt::Debug for TraceContext {
 }
 
 impl TraceContext {
-    /// Builds a version 00 parent. Returns `None` unless both IDs are nonzero lowercase
-    /// hexadecimal strings of 32 and 16 digits respectively.
+    /// Builds a version 00 parent with all eight flag bits, including unrecognized bits.
+    /// Returns `None` unless both IDs are nonzero lowercase hexadecimal strings of 32 and
+    /// 16 digits respectively.
     pub fn new(trace_id: &str, span_id: &str, flags: u8) -> Option<Self> {
         let trace_id = trace_id.as_bytes();
         let span_id = span_id.as_bytes();
@@ -71,7 +71,8 @@ impl TraceContext {
         })
     }
 
-    /// Replaces the vendor state, or clears it with `None`. Invalid input returns `None`.
+    /// Replaces the vendor state without changing the parent. Pass `None` to clear the state.
+    /// An empty string or invalid state makes this method return `None`.
     pub fn with_tracestate<'a>(&self, state: impl Into<Option<&'a str>>) -> Option<Self> {
         let tracestate = match state.into() {
             Some(raw) => Some(parse_state(raw)?),
@@ -83,7 +84,8 @@ impl TraceContext {
         })
     }
 
-    /// Replaces the span ID, keeping the trace ID, vendor state and sampled and random flags.
+    /// Replaces the span ID and keeps the trace ID and vendor state. Preserves the sampled
+    /// and random flags and clears all other flag bits.
     /// Returns `None` unless the ID is 16 lowercase hexadecimal digits and nonzero.
     #[inline]
     pub fn with_span_id(&self, span_id: &str) -> Option<Self> {

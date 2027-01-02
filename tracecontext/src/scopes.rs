@@ -12,14 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::borrow::Cow;
-
 use scopes::Binding;
 use scopes::Key;
 use scopes::Scope;
 
-use crate::TRACEPARENT;
-use crate::TRACESTATE;
 use crate::TraceContext;
 
 static CURRENT: Key<TraceContext> = Key::new();
@@ -64,36 +60,4 @@ impl TraceContext {
     pub fn current() -> Option<Self> {
         CURRENT.get()
     }
-}
-
-/// Derives a request scope, clearing inherited remote state for an invalid or missing parent.
-pub fn receive<'a, I>(base: &Scope, values: impl Fn(&'static str) -> I) -> Scope
-where
-    I: IntoIterator<Item = &'a [u8]>,
-{
-    match TraceContext::extract(values(TRACEPARENT), values(TRACESTATE)) {
-        Some(parent) => base.with(parent),
-        None => base.with(TraceContext::UNSET),
-    }
-}
-
-/// Forwards the received pair unless either outgoing header is already present.
-pub fn inject<'a, 's, I>(
-    scope: &'s Scope,
-    values: impl Fn(&'static str) -> I,
-) -> Vec<(&'static str, Cow<'s, str>)>
-where
-    I: IntoIterator<Item = &'a [u8]>,
-{
-    let mut headers = Vec::new();
-    if let Some(trace) = TraceContext::from_scope(scope)
-        && values(TRACEPARENT).into_iter().next().is_none()
-        && values(TRACESTATE).into_iter().next().is_none()
-    {
-        headers.push((TRACEPARENT, Cow::Borrowed(trace.traceparent())));
-        if let Some(state) = trace.tracestate() {
-            headers.push((TRACESTATE, Cow::Borrowed(state)));
-        }
-    }
-    headers
 }

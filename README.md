@@ -27,14 +27,14 @@ See the [design](DESIGN.md) for validation rules and forwarding limits.
 
 ## Scoped bindings
 
-Enable `propagation` and use the same versions of `tracecontext` and `scopes` across the application. Use `TraceContext::current()` to read the active context.
+Enable the `scopes` feature and use the same versions of `tracecontext` and `scopes` across the application. Use `TraceContext::current()` to read the active context.
 
 - In synchronous code, use `let _guard = scopes::Scope::bind(context);` and drop the guard before awaiting.
 - In async code, import `scopes::ScopedExt` and use `work().bind(context).await`. Each poll uses the supplied trace context and inherits the caller's other bindings.
 - To keep the binding in a new scope, use `let request = scope.with(context);` and borrow the trace context with `TraceContext::from_scope(&request)`.
 - To hide inherited trace context for one task, use `work().bind(TraceContext::UNSET).await`. Other bindings stay active.
 
-Transport adapters can use `propagation::receive` and `propagation::inject` to read and write headers.
+For custom transports, use [`propagation::Protocols`](https://github.com/monotelemetry/propagation) to receive and inject headers.
 
 ## Development
 

@@ -21,7 +21,7 @@ rust-version.workspace = true
 
 [dev-dependencies]
 scopes = { workspace = true }
-tracecontext = { workspace = true, features = ["propagation"] }
+tracecontext = { workspace = true, features = ["scopes"] }
 
 [lints]
 workspace = true
